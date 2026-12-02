@@ -252,8 +252,11 @@ const mouseEvents = (model) => model.dbg.log
   check("snapshot 没把跨源 iframe 的内容假装读出来，并如实计数",
     snap.crossOriginFrames === 1 && !snap.items.some((i) => i.frame?.includes("remote")),
     `crossOriginFrames=${snap.crossOriginFrames}`);
-  check("ref 真的写进了 iframe 自己的文档",
-    page.inner.querySelector('[data-dsh-ref="e2"]') === page.term);
+  // v1.8.2: the attribute carries the snapshot generation (`g1:e2`); the payload ref
+  // stays bare. Match the generation form rather than pinning the number.
+  check("ref 真的写进了 iframe 自己的文档（属性带代次）",
+    /^g\d+:e2$/.test(String(page.term.getAttribute("data-dsh-ref"))),
+    String(page.term.getAttribute("data-dsh-ref")));
 }
 
 /* ------------------------------------------------------------------ click */
@@ -262,7 +265,8 @@ const mouseEvents = (model) => model.dbg.log
   const { model, ctx, tabId } = await boot();
   const snap = await ctx.cmdSnapshot({ tabId });
   const termRef = snap.items.find((i) => i.tag === "textarea").ref;
-  const result = await ctx.cmdClick({ tabId, selector: `[data-dsh-ref="${termRef}"]` });
+  // What the plugin actually sends end-to-end after v1.8.2 (ref + snapshot generation).
+  const result = await ctx.cmdClick({ tabId, selector: `[data-dsh-ref="g${snap.generation}:${termRef}"]` });
   const [moved, down, up] = mouseEvents(model);
   check("click 用 ref 命中 iframe 里的元素，坐标是顶层视口坐标",
     moved?.x === 210 && moved?.y === 85 && down?.type === "mousePressed" && up?.type === "mouseReleased",

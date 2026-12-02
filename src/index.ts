@@ -369,6 +369,38 @@ class BridgeController {
 	readonly audit = new AuditLog()
 	/** 多 session 隔离：每个 dsh 会话的工作标签页（见 sessions.ts）。 */
 	readonly sessions = new SessionRegistry()
+	/**
+	 * Snapshot generation per (session, browser, tab), v1.8.2.
+	 *
+	 * A ref means nothing without the snapshot it came from: the extension renumbers
+	 * every `browser_snapshot`, so `e3` from snapshot #1 is a different element after
+	 * snapshot #2. The plugin remembers which generation *this* session last saw on
+	 * that tab and passes it along, so a stale ref is refused by the extension rather
+	 * than silently clicking whatever now answers to `e3`.
+	 *
+	 * Keyed by `sessionId \0 instanceKey \0 tabId`, plus a per-(session, instance)
+	 * "last one" entry for calls that omit tabId.
+	 */
+	private readonly refGenerations = new Map<string, number>()
+
+	refGenerationKey(sessionId: string, instance: string | undefined, tabId: number | undefined): string {
+		return `${sessionId}\u0000${instance ?? ''}\u0000${tabId ?? ''}`
+	}
+
+	noteRefGeneration(sessionId: string, instance: string | undefined, tabId: number, generation: number): void {
+		this.refGenerations.set(this.refGenerationKey(sessionId, instance, tabId), generation)
+		// Remember the most recent snapshot per (session, instance) so a later call that
+		// omits tabId can still name a generation.
+		this.refGenerations.set(this.refGenerationKey(sessionId, instance, undefined), generation)
+	}
+
+	refGeneration(sessionId: string | undefined, instance: string | undefined, tabId: number | undefined): number | undefined {
+		if (sessionId === undefined) return undefined
+		const exact = this.refGenerations.get(this.refGenerationKey(sessionId, instance, tabId))
+		if (exact !== undefined) return exact
+		if (tabId === undefined) return this.refGenerations.get(this.refGenerationKey(sessionId, instance, undefined))
+		return this.refGenerations.get(this.refGenerationKey(sessionId, instance, undefined))
+	}
 
 	constructor(private readonly log: (line: string) => void) {}
 
@@ -867,7 +899,7 @@ function networkRow(row: Record<string, unknown>): NetworkRow {
  * @param args - validated tool arguments carrying at most one targeting field.
  * @returns the CSS selector to send on the wire, refs translated to their attribute form.
  */
-function targetSelector(args: { selector?: string; ref?: string }): string {
+function targetSelector(args: { selector?: string; ref?: string }, refGeneration?: number): string {
 	const hasSelector = typeof args.selector === 'string' && args.selector.length > 0
 	const hasRef = typeof args.ref === 'string' && args.ref.length > 0
 	if (hasSelector === hasRef) {
@@ -876,7 +908,14 @@ function targetSelector(args: { selector?: string; ref?: string }): string {
 	if (hasRef) {
 		const ref = args.ref!
 		if (!SNAPSHOT_REF_SELECTOR_PATTERN.test(ref)) throw new Error(`invalid ref: ${ref}`)
-		return `[data-dsh-ref="${ref}"]`
+		// v1.8.2: carry the snapshot generation the model's ref came from. Every snapshot
+		// renumbers refs, so `e3` alone would silently start meaning a different element
+		// after any later snapshot (this session's, or another agent's on the same tab).
+		// With the generation in the selector the extension can refuse a stale ref out
+		// loud instead of clicking the wrong thing. No recorded generation (HTTP face,
+		// no agent session) falls back to the bare form, which the extension resolves
+		// against its current generation — the pre-1.8.2 meaning.
+		return refGeneration === undefined ? `[data-dsh-ref="${ref}"]` : `[data-dsh-ref="g${refGeneration}:${ref}"]`
 	}
 	return args.selector!
 }
@@ -1242,6 +1281,7 @@ function applyBrowserTools(ctx: Context, controller: BridgeController): void {
 					nextOffset: { type: 'number' },
 					hasMore: { type: 'boolean', required: true },
 					crossOriginFrames: { type: 'number' },
+					refGeneration: { type: 'number' },
 					items: {
 						type: 'array',
 						required: true,
@@ -1303,8 +1343,19 @@ function applyBrowserTools(ctx: Context, controller: BridgeController): void {
 				axFallback?: string
 				ax?: unknown
 				total?: unknown
+				generation?: unknown
 				crossOriginFrames?: unknown
 				items?: Array<{ ref: string; tag: string; role?: string; name?: string; href?: string; frame?: string }>
+			}
+			// v1.8.2: remember which generation these refs belong to, so a later click/type
+			// in THIS session can name it and the extension can refuse a superseded ref
+			// instead of clicking whatever now answers to `e3`.
+			const generation = typeof raw.generation === 'number' && Number.isFinite(raw.generation)
+				? Math.trunc(raw.generation)
+				: undefined
+			const sessionId = TOOL_SESSION.getStore()
+			if (generation !== undefined && sessionId !== undefined && typeof raw.tabId === 'number') {
+				controller.noteRefGeneration(sessionId, args.instance, raw.tabId, generation)
 			}
 			// 版本错位必须说出来：v1.0.10 及更早的扩展没有 AX 快照（1.0.11 才加的），
 			// 它会照单收下 mode:"ax" 然后回一份 DOM 结果，既不带 mode 也不带 axFallback
@@ -1339,6 +1390,7 @@ function applyBrowserTools(ctx: Context, controller: BridgeController): void {
 				nextOffset?: number
 				hasMore: boolean
 				crossOriginFrames?: number
+				refGeneration?: number
 				items: Array<{ ref: string; tag: string; role?: string; name?: string; href?: string; frame?: string }>
 			} = {
 				tabId: raw.tabId,
@@ -1351,6 +1403,7 @@ function applyBrowserTools(ctx: Context, controller: BridgeController): void {
 				returned,
 				hasMore,
 				...(crossOriginFrames === undefined ? {} : { crossOriginFrames }),
+				...(generation === undefined ? {} : { refGeneration: generation }),
 				...(hasMore ? { nextOffset: offset + page.length } : {}),
 				items: page.map(item => ({
 					ref: item.ref,
@@ -1382,7 +1435,9 @@ function applyBrowserTools(ctx: Context, controller: BridgeController): void {
 		},
 		presentCall: args => ({ card: 'generic', title: `Click ${args.ref ?? args.selector ?? ''}`, kind: 'other' as const }),
 		async execute(args, exec) {
-			const params: Record<string, unknown> = { selector: targetSelector(args) }
+			const params: Record<string, unknown> = {
+				selector: targetSelector(args, controller.refGeneration(TOOL_SESSION.getStore(), args.instance, args.tabId)),
+			}
 			if (args.tabId !== undefined) params.tabId = args.tabId
 			if (args.doubleClick !== undefined) params.doubleClick = args.doubleClick
 			if (args.ref === undefined && typeof args.frameSelector === 'string' && args.frameSelector.length > 0) {
@@ -1411,7 +1466,10 @@ function applyBrowserTools(ctx: Context, controller: BridgeController): void {
 		},
 		presentCall: args => ({ card: 'generic', title: `Type into ${args.ref ?? args.selector ?? 'element'}`, kind: 'other' as const }),
 		async execute(args, exec) {
-			const params: Record<string, unknown> = { selector: targetSelector(args), value: args.value }
+			const params: Record<string, unknown> = {
+				selector: targetSelector(args, controller.refGeneration(TOOL_SESSION.getStore(), args.instance, args.tabId)),
+				value: args.value,
+			}
 			if (args.tabId !== undefined) params.tabId = args.tabId
 			if (args.ref === undefined && typeof args.frameSelector === 'string' && args.frameSelector.length > 0) {
 				params.frameSelector = args.frameSelector
