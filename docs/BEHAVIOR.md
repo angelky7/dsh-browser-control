@@ -279,8 +279,22 @@ Chrome 对非前台标签页的 `setTimeout` 强制钳制到 ≥1s。长任务�
 | 回执 | `offset`（本次起点）、`total`（页面可操作元素总数，扩展报什么记什么）、`returned`（窗口里实际有多少条）、`nextOffset`（窗口内还有下一批时才给）、`hasMore` |
 | 页面窗口上限 | `total > returned` 表示页面比扩展给的窗口大：页头如实写「this extension returns at most N-item windows」并指向 `browser_find`/`browser_read`；不假装分页能翻到底 |
 | 越界 | `offset` 越过窗口：空页、不报错，页头点名 offset；窗口耗尽时不再给 `nextOffset`（避免模型原地打转） |
-| ref 的作用域 | ref 是**本次调用**的快照编号：翻页拿到的 ref 直接用于 click/type 有效；两次调用之间页面变了，旧 ref 可能失效——要稳定引用就一次调用里拿到再操作 |
+| ref 的作用域 | ref 是**某一次快照**的编号，不是页面上永久的名字。v1.8.2 起带**代次**（见下节）：翻页拿到的 ref 直接用于 click/type 有效；被后来的快照取代之后，旧 ref 会被明确拒绝而不是点错元素 |
 | total 缺失 | 更老的扩展不报 `total` ⇒ 回执省略该字段，页头写「N available」，不编造页总数 |
+
+## ref 代次（`browser_snapshot` / click / type，v1.8.2）
+
+ref 是页面状态（一个 DOM 属性），而每次快照都会清空并重新编号。所以「快照 #1 给你的 `e3`」在快照 #2 之后就指向了另一个元素——**这不是谁犯错，只要多取一次快照就会发生**，多 agent 盯同一个标签页时尤其容易。
+
+| 维度 | 行为 |
+|---|---|
+| 属性形态 | 扩展把代次写进属性值：`data-dsh-ref="g2:e3"`。代次跟着页面状态走，不会出现「属性还在、编号已被别人改过」的错位 |
+| 模型可见的 ref | **不变**，仍是 `e3`。代次只活在属性与插件内部，模型不需要知道 |
+| 插件如何带代次 | 记住**本会话**在该 (浏览器, 标签页) 上看到的代次，`browser_click` / `browser_type` 传 `ref` 时把它拼进选择器 |
+| 过期 ref | 扩展在**发出任何命令之前**拒绝，报 `stale ref: e3 belongs to snapshot #1 … current is #2 … Re-run browser_snapshot`。不给「element not found」这种看不出原因的错误，更不会点错地方 |
+| 回执 | `browser_snapshot` 多一个 `refGeneration` 字段（整数），便于排查「这个 ref 是哪一次快照的」 |
+| 老插件兼容 | 1.8.2 之前的插件发裸 `data-dsh-ref="e3"`，扩展**按当前代次**解释——**只升级扩展不会打断老插件**。没有会话身份（HTTP 面）同样走裸 ref，语义与从前一致 |
+| 没快照过的标签页 | 不会编造代次：裸 ref 原样下传，页面如实回「没有匹配」 |
 
 ## 兼容契约（插件升级 × 旧扩展）
 

@@ -114,6 +114,29 @@ async function setInstanceLabel(raw) {
  *  explicit disconnect, tab close, or DevTools stealing the tab. */
 const attachedTabs = new Set();
 
+/**
+ * Snapshot generation per tab (v1.8.2). Map<tabId, number>.
+ *
+ * Why: refs are page state written as a DOM attribute, and every new snapshot clears
+ * them all and renumbers from e1. So a ref handed out by snapshot #1 silently starts
+ * meaning a *different element* the moment snapshot #2 runs — a click by a stale ref
+ * lands somewhere the caller never looked at. Stamping the generation into the
+ * attribute value (`g2:e3`) makes a stale ref fail to resolve instead, and lets the
+ * service worker turn that into "that ref belongs to snapshot #1, current is #2".
+ *
+ * Plain `data-dsh-ref="e3"` (what a plugin older than 1.8.2 sends) is still accepted
+ * and resolved against the *current* generation, so upgrading the extension alone
+ * never breaks an older plugin.
+ */
+const refGenerations = new Map();
+
+/** Next generation for a tab; the first snapshot on a tab is #1. */
+function nextRefGeneration(tabId) {
+	const generation = (refGenerations.get(tabId) ?? 0) + 1;
+	refGenerations.set(tabId, generation);
+	return generation;
+}
+
 /** Per-tab ring buffer of CDP `Runtime.consoleAPICalled` entries since attach.
  *  Map<tabId, Array<entry>>. Entries are capped at 500 per tab; older entries
  *  shift off. A new attach bumps the tab's generation so stale entries queued
@@ -910,7 +933,72 @@ async function runCommand(command, params) {
 	//（页面一导航浮层就没了，那时把存储里那条清掉并放行，不许假装还挡着）。
 	const held = await holdRefusalFor(command, params);
 	if (held !== null) throw new Error(held);
-	return handler(params);
+	return handler(await withFreshRefs(command, params));
+}
+
+/** Selector-bearing fields per command; only these are ever rewritten. */
+const REF_SELECTOR_FIELDS = {
+	click: ['selector'], input: ['selector'], find: ['selector'], wait: ['selector'], upload: ['selector'],
+	drag: ['from', 'to'],
+};
+
+const GEN_REF_SELECTOR = /^\[data-dsh-ref="g(\d+):(e\d+)"\]$/i;
+const PLAIN_REF_SELECTOR = /^\[data-dsh-ref="(e\d+)"\]$/i;
+
+/**
+ * Resolve ref selectors against the current snapshot generation (v1.8.2).
+ *
+ * Two jobs, both about the fact that a ref is page state that every snapshot renumbers:
+ *
+ *  - a ref carrying an **older** generation is refused here, before anything is sent,
+ *    with an error that says which snapshot it came from. Silent wrong-element clicks
+ *    are the failure this exists to prevent, so it must not fall through to the page
+ *    and come back as a vague "element not found".
+ *  - a **bare** `e3` (a plugin older than 1.8.2) is rewritten to the current
+ *    generation, which is exactly the old meaning. Upgrading the extension alone
+ *    therefore never breaks an older plugin.
+ *
+ * Only runs when a ref-shaped selector is actually present, so the common CSS path
+ * pays nothing (no extra tab resolution).
+ */
+async function withFreshRefs(command, params) {
+	const fields = REF_SELECTOR_FIELDS[command];
+	if (fields === undefined || params === null || typeof params !== 'object') return params;
+	const hasRef = fields.some((field) => {
+		const value = field === 'from' || field === 'to' ? params[field] && params[field].selector : params[field];
+		return typeof value === 'string' && /\[data-dsh-ref=/.test(value);
+	});
+	if (!hasRef) return params;
+	const tab = await resolveTab(params.tabId);
+	const current = refGenerations.get(tab.id);
+	const rewrite = (selector) => {
+		const s = String(selector);
+		const generated = GEN_REF_SELECTOR.exec(s);
+		if (generated) {
+			if (current === undefined) return s; // nothing snapshotted on this tab: let the page answer
+			const requested = Number(generated[1]);
+			if (requested === current) return s;
+			throw new Error(
+				`stale ref: ${generated[2]} belongs to snapshot #${requested} on tab ${tab.id}, but the current snapshot is #${current} — `
+				+ 'a later snapshot reassigned the ref numbers (another agent may have taken one). Re-run browser_snapshot and use the new refs; nothing was sent.',
+			);
+		}
+		const plain = PLAIN_REF_SELECTOR.exec(s);
+		if (plain && current !== undefined) return `[data-dsh-ref="g${current}:${plain[1]}"]`;
+		return s;
+	};
+	const out = { ...params };
+	for (const field of fields) {
+		if (field === 'from' || field === 'to') {
+			const target = out[field];
+			if (target && typeof target === 'object' && typeof target.selector === 'string' && /\[data-dsh-ref=/.test(target.selector)) {
+				out[field] = { ...target, selector: rewrite(target.selector) };
+			}
+		} else if (typeof out[field] === 'string' && /\[data-dsh-ref=/.test(out[field])) {
+			out[field] = rewrite(out[field]);
+		}
+	}
+	return out;
 }
 
 /* ------------------------------------------------------------ tab helpers */
@@ -2909,10 +2997,12 @@ function throwFrameError(error) {
 
 /** DOM mode: stamp `data-dsh-ref` on everything matching the selector list, across same-origin frames. */
 async function snapshotViaDom(send, tab, limit) {
+	const generation = nextRefGeneration(tab.id);
 	const payload = await send('Runtime.evaluate', {
 		expression: `(() => {
 			const H = (${pageFrameHelpers.toString()})();
 			const ATTR = 'data-dsh-ref';
+			const GEN = ${generation};
 			const clip = ${CLIP_FN_SOURCE};
 			const walked = H.walkDocs(document);
 			for (const entry of walked.docs) {
@@ -2933,7 +3023,9 @@ async function snapshotViaDom(send, tab, limit) {
 				const r = el.getBoundingClientRect();
 				if (r.width === 0 && r.height === 0) continue;
 				const ref = 'e' + (++n);
-				el.setAttribute(ATTR, ref);
+				/* Attribute carries the generation; the payload keeps the bare ref, so what
+				   the model sees is unchanged. */
+				el.setAttribute(ATTR, 'g' + GEN + ':' + ref);
 				const win = el.ownerDocument && el.ownerDocument.defaultView;
 				const isField = !!(win && ((win.HTMLInputElement && el instanceof win.HTMLInputElement)
 					|| (win.HTMLTextAreaElement && el instanceof win.HTMLTextAreaElement)));
@@ -2952,7 +3044,7 @@ async function snapshotViaDom(send, tab, limit) {
 					...(frame === undefined ? {} : { frame }),
 				});
 			}
-			return { tabId: ${tab.id}, title: document.title, url: location.href, total: nodes.length, items,
+			return { tabId: ${tab.id}, title: document.title, url: location.href, total: nodes.length, generation: GEN, items,
 				...(walked.crossOrigin > 0 ? { crossOriginFrames: walked.crossOrigin } : {}) };
 		})()`,
 		awaitPromise: false, returnByValue: true, userGesture: true,
@@ -3014,6 +3106,7 @@ const AX_STAMP_FN = 'function(ref){'
 async function snapshotViaAx(send, tab, limit) {
 	await send('DOM.enable').catch(() => {});
 	await send('Accessibility.enable').catch(() => {});
+	const generation = nextRefGeneration(tab.id);
 	// Clear refs from a previous snapshot first: a stale attribute would otherwise
 	// let an old ref click whatever is on screen now. Same-origin frames are
 	// stamped too, so they have to be cleared too.
@@ -3051,7 +3144,8 @@ async function snapshotViaAx(send, tab, limit) {
 		let call = null;
 		try {
 			call = await send('Runtime.callFunctionOn', {
-				objectId, functionDeclaration: AX_STAMP_FN, arguments: [{ value: ref }], returnByValue: true,
+				// The DOM attribute gets `g<gen>:e<n>`; the model-facing ref stays `e<n>`.
+				objectId, functionDeclaration: AX_STAMP_FN, arguments: [{ value: 'g' + generation + ':' + ref }], returnByValue: true,
 			});
 		} catch {
 			skipped.unresolved += 1;
@@ -3085,6 +3179,7 @@ async function snapshotViaAx(send, tab, limit) {
 		total: candidates.length - skipped.ownOverlay,
 		ax: { nodes: nodes.length, candidates: candidates.length, ...skipped },
 		items,
+		generation,
 		...(pageInfo.crossOriginFrames > 0 ? { crossOriginFrames: pageInfo.crossOriginFrames } : {}),
 		limitedTo: limit,
 	};

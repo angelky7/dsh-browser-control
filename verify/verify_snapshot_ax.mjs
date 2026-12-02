@@ -68,8 +68,14 @@ const visibleNodes = (ids) => ids.map((id) => ({ backendNodeId: id }));
     JSON.stringify(res.items[0]));
   check("name 里的换行被压平", res.items[2].name === "搜索 输入框", JSON.stringify(res.items[2].name));
   const stamped = [...elements.values()].map((el) => el.attributes[REF_ATTR]).filter(Boolean).sort();
+  // v1.8.2: the attribute carries the snapshot generation (`g1:e1`); the model-facing
+  // ref in the payload stays bare `e1`. Both halves are asserted here so a regression
+  // in either direction shows up.
   check("ref 是真的写到 DOM 元素上的（click/type 靠这个选择器）",
-    stamped.length === 3 && stamped.join(",") === "e1,e2,e3", stamped.join(","));
+    stamped.length === 3 && stamped.join(",") === "g1:e1,g1:e2,g1:e3", stamped.join(","));
+  check("DOM 属性带代次、回执里的 ref 仍是裸的",
+    res.generation === 1 && res.items.map((i) => i.ref).join(",") === "e1,e2,e3",
+    `generation=${res.generation} refs=${res.items.map((i) => i.ref).join(",")}`);
   check("被 ignored 的按钮没拿到 ref",
     elements.get(16) === undefined || elements.get(16).attributes[REF_ATTR] === undefined);
   check("title / url 也带回来了", res.title === "Fake page" && res.url === "https://fake.test/",
