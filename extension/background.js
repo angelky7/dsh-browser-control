@@ -3281,15 +3281,47 @@ async function cmdWait(params) {
 	}
 	return withCDP(tab.id, async (send) => {
 		const started = Date.now();
+		const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+		// One evaluate must answer within this slice, otherwise the page is treated as
+		// not answering (a native dialog with policy `manual` blocks the renderer, so
+		// Runtime.evaluate simply never returns).
+		const ATTEMPT_SLICE_MS = 1000;
+		const BLOCKED = Symbol('blocked');
+		let unresponsive = 0;
 		for (;;) {
-			const res = await send('Runtime.evaluate', {
-				expression: condition,
-				awaitPromise: false, returnByValue: true, userGesture: true,
-			}).catch(() => ({ result: { value: false } }));
+			// Re-checked every iteration (v1.8.3): a wait can run for two minutes, and the
+			// panic switch is only credible if pressing it also stops what is already
+			// running. Without this the wait kept polling and then returned `{waited}` as
+			// if nothing had happened — the user froze the browser and it carried on.
+			if (hardLocked) throw new Error(hardLockRefusal('wait'));
+			const remaining = timeoutMs - (Date.now() - started);
+			if (remaining <= 0) throw new Error(`wait timeout after ${timeoutMs}ms`);
+			const res = await Promise.race([
+				send('Runtime.evaluate', {
+					expression: condition,
+					awaitPromise: false, returnByValue: true, userGesture: true,
+				}).catch(() => ({ result: { value: false } })),
+				sleep(Math.min(ATTEMPT_SLICE_MS, remaining)).then(() => BLOCKED),
+			]);
+			if (res === BLOCKED) {
+				// Never block on a renderer that is not answering: give up after two
+				// unanswered slices instead of hanging until the bridge's own timeout, and
+				// say why, because "wait hangs forever" is otherwise indistinguishable
+				// from a slow page.
+				unresponsive += 1;
+				if (unresponsive >= 2) {
+					throw new Error(
+						`wait: the page did not answer ${unresponsive} times (~${ATTEMPT_SLICE_MS}ms each) — a native dialog is probably blocking the renderer `
+						+ '(policy "manual" keeps dialogs open). This wait touched nothing; answer the dialog (browser_dialog policy "accept"), then retry.',
+					);
+				}
+				continue;
+			}
+			unresponsive = 0;
 			if (res.exceptionDetails) throw new Error(`wait condition error: ${res.exceptionDetails.text}`);
 			if (res.result.value === true) return { tabId: tab.id, waited: Date.now() - started };
 			if (Date.now() - started >= timeoutMs) throw new Error(`wait timeout after ${timeoutMs}ms`);
-			await new Promise((r) => setTimeout(r, 50));
+			await sleep(50);
 		}
 	});
 }
