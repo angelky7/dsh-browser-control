@@ -3363,6 +3363,12 @@ async function cmdWait(params) {
 				// say why, because "wait hangs forever" is otherwise indistinguishable
 				// from a slow page.
 				unresponsive += 1;
+				// Budget exhausted first is the MORE accurate report: the caller's own
+				// timeout did elapse. Which of these two wins used to depend on a ~1ms race
+				// between the second slice and the budget check, so the same call could
+				// report either message (CI and a local run disagreed on exactly that).
+				// Checking the budget first makes the outcome deterministic.
+				if (Date.now() - started >= timeoutMs) throw new Error(`wait timeout after ${timeoutMs}ms`);
 				if (unresponsive >= 2) {
 					throw new Error(
 						`wait: the page did not answer ${unresponsive} times (~${ATTEMPT_SLICE_MS}ms each) — a native dialog is probably blocking the renderer `
