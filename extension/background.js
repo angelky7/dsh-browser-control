@@ -1252,13 +1252,25 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
 		};
 		dialogLog.push(entry);
 		if (dialogLog.length > 50) dialogLog.shift();
-		if (dialogPolicy === 'manual') return;
+		if (dialogPolicy === 'manual') {
+			// Left open on purpose: remember that this tab's renderer is now frozen, so the
+			// next command can name the real cause instead of timing out mysteriously.
+			openDialogs.add(tabId);
+			return;
+		}
+		openDialogs.delete(tabId);
 		chrome.debugger.sendCommand(
 			{ tabId },
 			'Page.handleJavaScriptDialog',
 			{ accept: dialogPolicy === 'accept', promptText: params.defaultPrompt },
 			() => void chrome.runtime.lastError,
 		);
+		return;
+	}
+	if (method === 'Page.javascriptDialogClosed') {
+		// The user answered it in the browser (or the page navigated away). Forgetting
+		// this would keep blaming a dialog for every later timeout on the tab.
+		openDialogs.delete(tabId);
 		return;
 	}
 	if (method === 'Runtime.consoleAPICalled') {
@@ -1393,9 +1405,51 @@ chrome.debugger.onDetach.addListener((source) => {
  * re-attach before the same error surfaced anyway. */
 const DETACHED_RE = /not attached|Detached while handling|Inspected target navigated or closed/i;
 
-function dbgSend(tabId, method, params) {
+/**
+ * Per-CDP-call deadline (v1.8.4).
+ *
+ * Most commands are single-shot reads or a short burst of input, so this only has to
+ * be long enough for a heavy page to answer one call — far below the bridge's 60s
+ * ceiling, which is what used to surface instead. `cmdWait` sets its own much tighter
+ * per-attempt slice, so it does not depend on this value.
+ */
+const DBG_TIMEOUT_MS = 10_000;
+
+/**
+ * Tabs whose renderer currently has an **unanswered** native dialog (v1.8.4).
+ * `policy:"manual"` deliberately leaves the dialog open, which freezes the renderer:
+ * every subsequent `Runtime.evaluate` just queues. Knowing this lets a command fail
+ * with the actual cause instead of a generic timeout.
+ */
+const openDialogs = new Set();
+
+function dbgSend(tabId, method, params, timeoutMs = DBG_TIMEOUT_MS) {
 	return new Promise((resolve, reject) => {
+		let settled = false;
+		// A renderer blocked by a native dialog never answers `Runtime.evaluate`, and
+		// without this deadline the command hung until the bridge's own 60s ceiling —
+		// reported as an opaque bridge timeout, indistinguishable from a dead link.
+		//
+		// The timer deliberately does NOT go through the detach path: a timeout must
+		// never trigger withCDP's replay, because replaying a partially-applied command
+		// fires its side effects twice (see the note on withCDP).
+		const timer = setTimeout(() => {
+			if (settled) return;
+			settled = true;
+			// Name the likely cause when we know it. A frozen renderer has exactly one
+			// common cause here, and "answer the dialog" is actionable where "timed out"
+			// is not.
+			const blocked = openDialogs.has(tabId);
+			const error = new Error(blocked
+				? `${method} did not answer within ${timeoutMs}ms — an unanswered native dialog is blocking this tab's renderer (dialog policy "manual"). Run browser_dialog policy:"accept" (or "dismiss") to release it, then retry.`
+				: `${method} did not answer within ${timeoutMs}ms`);
+			error.code = 'cdp_timeout';
+			reject(error);
+		}, timeoutMs);
 		chrome.debugger.sendCommand({ tabId }, method, params ?? {}, (res) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timer);
 			const err = chrome.runtime.lastError;
 			if (!err) { resolve(res); return; }
 			if (DETACHED_RE.test(err.message)) {
@@ -3337,8 +3391,24 @@ async function cmdDialogPolicy(params) {
 		const p = String(params.policy);
 		if (!['accept', 'dismiss', 'manual'].includes(p)) throw new Error(`invalid dialog policy: ${p}`);
 		dialogPolicy = p;
+		// Switching policy is also how a stuck "manual" dialog gets released: answer
+		// whatever is currently open on every tab we know is blocked, so the caller does
+		// not have to reload the page to get its renderer back.
+		if (p !== 'manual' && openDialogs.size > 0) {
+			for (const tabId of [...openDialogs]) {
+				await new Promise((resolve) => {
+					chrome.debugger.sendCommand(
+						{ tabId },
+						'Page.handleJavaScriptDialog',
+						{ accept: p === 'accept' },
+						() => { void chrome.runtime.lastError; resolve(); },
+					);
+				});
+				openDialogs.delete(tabId);
+			}
+		}
 	}
-	return { policy: dialogPolicy, recent: dialogLog.slice(-10) };
+	return { policy: dialogPolicy, recent: dialogLog.slice(-10), blockedTabs: [...openDialogs] };
 }
 
 /* ------------------------------------------------------------ popup link */

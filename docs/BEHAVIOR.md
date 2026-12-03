@@ -307,6 +307,19 @@ ref 是页面状态（一个 DOM 属性），而每次快照都会清空并重�
 | 冻结优先 | 页面卡死且用户同时冻结时，报的是「用户锁定」，不是「页面没应答」 |
 | 边界 | 分片保护目前只在 `wait` 上。`click` / `type` / `find` / `snapshot` 单步很短，仍会 await 一个被弹窗挡住的渲染器直到桥超时——这一条记在 CHANGELOG 的「仍未做」里 |
 
+## 冻住的渲染器（v1.8.4）
+
+原生弹窗（`alert` / `confirm` / `prompt` / `beforeunload`）在 `policy:"manual"` 下**故意留着不答**，渲染进程随之停住：`Runtime.evaluate` 的 Promise 永不 settle。
+
+| 维度 | 行为 |
+|---|---|
+| 每次调用的截止时间 | `DBG_TIMEOUT_MS` = 10s。超了立刻失败，错误码 `cdp_timeout`，不再等桥的 60s 兜底 |
+| 归因 | 扩展记住哪些标签页有未应答弹窗；超时时直接说「弹窗挡住了渲染器」并指向 `browser_dialog policy:"accept"` |
+| 清账 | 用户在浏览器里自己关掉弹窗（`Page.javascriptDialogClosed`）或切回 accept/dismiss 都会清掉这条标记，不会一直冤枉该标签页 |
+| 释放 | `browser_dialog` 改回 `accept`/`dismiss` 时会对每个阻塞标签页发 `Page.handleJavaScriptDialog`；回执带 `blockedTabs` |
+| 不许重放 | 超时**不**走 `cdp_detached` 的重连重放路径。重放一条已部分生效的命令会让副作用发生两次（点两下、重复输入） |
+| `wait` 的区别 | `wait` 仍用它自己 1s 的分片（v1.8.3），比 10s 更紧，且每圈复查冻结状态 |
+
 ## 兼容契约（插件升级 × 旧扩展）
 
 铁律：**dsh 插件 x + 扩展 x-n 的体验 ≥ dsh 插件 x-n + 扩展 x-n**——升级插件永远不许比「那个年代的配套组合」差，逐条功能比。实现与验证：

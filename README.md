@@ -36,9 +36,9 @@
 
 ### 1. Chrome 扩展
 
-下载 [DSH-Browser-Control-v1.8.3.zip](https://github.com/angelky7/dsh-browser-control/releases/download/v1.8.3/DSH-Browser-Control-v1.8.3.zip)，解压到固定文件夹（别删），打开 `chrome://extensions` → 开发者模式 → 「加载已解压的扩展程序」→ 选那个文件夹。需要 Chrome 116+；图标绿点 = 已连接。
+下载 [DSH-Browser-Control-v1.8.4.zip](https://github.com/angelky7/dsh-browser-control/releases/download/v1.8.4/DSH-Browser-Control-v1.8.4.zip)，解压到固定文件夹（别删），打开 `chrome://extensions` → 开发者模式 → 「加载已解压的扩展程序」→ 选那个文件夹。需要 Chrome 116+；图标绿点 = 已连接。
 
-> **v1.8.3 需要重装一次扩展**（v1.8.3 让「冻结」对**正在跑**的命令也生效：以前按住冻结时，一条已经开始的 `browser_wait` 会照常跑满两分钟）。装好后在弹窗「高级 → 实例名称」给每个 profile 起个名字（例如 `work` / `personal`），多浏览器时就能按名字路由。之后常规更新继续只更插件。
+> **v1.8.4 需要重装一次扩展**（v1.8.4 给每次 CDP 调用加了截止时间：以前页面被原生弹窗冻住时，任何命令都会拖到桥的 60 秒超时，并报成看起来像「扩展掉线」的样子）。装好后在弹窗「高级 → 实例名称」给每个 profile 起个名字（例如 `work` / `personal`），多浏览器时就能按名字路由。之后常规更新继续只更插件。
 >
 > 装了 v1.8.0 的尤其要升：v1.8.0 里用户在弹窗点「锁定」的那一刻如果正好有命令在读本地存储，锁会被静默丢掉（图标从 `LOCK` 变回绿色 `OFF`）。
 
@@ -51,10 +51,10 @@ dsh plugin --profile web add @angelky7/dsh-browser-control
 或从 GitHub tag：
 
 ```bash
-dsh plugin --profile web add "github:angelky7/dsh-browser-control#v1.8.3"
+dsh plugin --profile web add "github:angelky7/dsh-browser-control#v1.8.4"
 ```
 
-离线包：[dsh-browser-control-plugin-v1.8.3.zip](https://github.com/angelky7/dsh-browser-control/releases/download/v1.8.3/dsh-browser-control-plugin-v1.8.3.zip)，解压后对含 `package.json` 的那一层执行 `dsh plugin --profile web add file:<那一层>`。
+离线包：[dsh-browser-control-plugin-v1.8.4.zip](https://github.com/angelky7/dsh-browser-control/releases/download/v1.8.4/dsh-browser-control-plugin-v1.8.4.zip)，解压后对含 `package.json` 的那一层执行 `dsh plugin --profile web add file:<那一层>`。
 
 装完重启 dsh。桥默认开启，状态页 <http://127.0.0.1:9777/>。刚发布的版本装不上（镜像延迟 / 24 小时包龄闸门）见 [安装排障](docs/INSTALL.md)。
 
