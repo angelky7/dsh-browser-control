@@ -8,9 +8,8 @@
  * higher-level `installSettingsSection` helper (importing it on a build that does not
  * export it crashes the plugin at module load) and calls the lower-level
  * `sctx.settings.register` only when the host actually has it — dsh-settings up to
- * 0.1.2-rc.1. 0.1.7-rc.2 and 0.2.x export `SettingsForms` with no `register`, so there
- * the bridge converges from the profile config alone and the host projects this
- * plugin's own `Config` schema into the settings page.
+ * 0.1.2-rc.1. 0.1.7-rc.2, 0.2.x, and 0.3.x export `SettingsForms` with no `register`,
+ * so there the bridge converges from the profile config alone.
  *
  * Tools stay mounted whenever the plugin does; calling one while the bridge
  * is disabled or the extension is offline fails with a message naming the
