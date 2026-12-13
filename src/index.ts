@@ -8,9 +8,8 @@
  * higher-level `installSettingsSection` helper (importing it on a build that does not
  * export it crashes the plugin at module load) and calls the lower-level
  * `sctx.settings.register` only when the host actually has it — dsh-settings up to
- * 0.1.2-rc.1. 0.1.7-rc.2 and 0.2.x export `SettingsForms` with no `register`, so there
- * the bridge converges from the profile config alone and the host projects this
- * plugin's own `Config` schema into the settings page.
+ * 0.1.2-rc.1. 0.1.7-rc.2, 0.2.x, and 0.3.x export `SettingsForms` with no `register`,
+ * so there the bridge converges from the profile config alone.
  *
  * Tools stay mounted whenever the plugin does; calling one while the bridge
  * is disabled or the extension is offline fails with a message naming the
@@ -25,8 +24,8 @@ import path from 'node:path'
 import { FiberState, type Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { defineTool as defineHostTool, type DefineToolOptions, type ParameterSchemaSpec, type ToolRunContext, type ValueSchemaSpec } from '@deepseek-ai/dsh-tools'
-import type {} from '@deepseek-ai/dsh-invariants'
 import type {} from '@deepseek-ai/dsh-settings'
+import type {} from '@deepseek-ai/dsh-system-prompt'
 import { BridgeServer, cleanupArtifacts, type BridgeInstanceSummary } from './server.ts'
 import { BridgeError, classify } from './errors.ts'
 import { policyRefusal } from './policy.ts'
@@ -3196,10 +3195,10 @@ export function apply(ctx: Context, config: Config): void {
 
 	let current: () => ResolvedConfig = () => resolved
 	// Settings wiring, feature-detected. `sctx.settings.register` exists on
-	// dsh-settings up to 0.1.2-rc.1; 0.1.7-rc.2 and 0.2.x export `SettingsForms`
-	// instead, whose surface is configure/describe/update/replace/mutate — calling
-	// `register` there throws a TypeError in the middle of this callback and used to
-	// skip the reconcile/watch below (issue #8).
+	// dsh-settings up to 0.1.2-rc.1; 0.1.7-rc.2, 0.2.x, and 0.3.x export
+	// `SettingsForms` instead, whose surface is configure/describe/update/replace/mutate
+	// — calling `register` there throws a TypeError in the middle of this callback and
+	// used to skip the reconcile/watch below (issue #8).
 	ctx.inject(['settings'], (sctx) => {
 		const settings = sctx.settings as unknown as {
 			register?: (
@@ -3207,7 +3206,7 @@ export function apply(ctx: Context, config: Config): void {
 				schema: typeof Config,
 				options: { base: Config; validate?: (value: Config) => void },
 			) => LegacySettingsScope<Config>
-			configure?: (presentation: { auto?: boolean }) => () => void
+			configure?: (presentation: { auto?: boolean }, owner?: Context['fiber']) => () => void
 		}
 		/** Converge without a namespace: the profile config stays authoritative. */
 		const withoutNamespace = (why: string): void => {
@@ -3217,15 +3216,18 @@ export function apply(ctx: Context, config: Config): void {
 			// instead of throwing out of a callback the host never awaits.
 			void controller.reconcile(current())
 		}
-		const register = settings.register
-		if (typeof register !== 'function') {
-			// dsh-settings 0.1.7+ / 0.2.x: the host projects this plugin's own `Config`
-			// schema into an auto settings page, and editing that page re-applies the
-			// entry, so the `config` handed to apply() is already the live value.
-			const configure = settings.configure
-			if (typeof configure === 'function') {
+		if (typeof settings.register !== 'function') {
+			// dsh-settings 0.1.7+ / 0.2.x / 0.3.x: SettingsForms has no `register`.
+			// Keep `settings.configure` bound to its receiver (`this.ctx.fiber` is read
+			// as default owner), pass `ctx.fiber` so the policy attaches to this plugin
+			// rather than the inject child fiber, and scope the effect to `sctx` when
+			// available so a settings service reload disposes the prior registration.
+			if (typeof settings.configure === 'function') {
+				const registerEffect = typeof (sctx as { effect?: Context['effect'] }).effect === 'function'
+					? sctx.effect.bind(sctx)
+					: ctx.effect.bind(ctx)
 				try {
-					ctx.effect(() => configure({ auto: true }), 'browser-bridge: settings presentation')
+					registerEffect(() => settings.configure!({ auto: true }, ctx.fiber), 'browser-bridge: settings presentation')
 				} catch (error) {
 					ctx.logger.info(`browser-bridge: settings presentation skipped: ${errorMessage(error)}`)
 				}
@@ -3235,7 +3237,7 @@ export function apply(ctx: Context, config: Config): void {
 		}
 		let scope: LegacySettingsScope<Config>
 		try {
-			scope = register(BROWSER_BRIDGE_SETTINGS_NAMESPACE, Config, {
+			scope = settings.register(BROWSER_BRIDGE_SETTINGS_NAMESPACE, Config, {
 				base: config,
 				validate: (value) => {
 					if (value.enabled && (value.token ?? '').trim().length === 0) {

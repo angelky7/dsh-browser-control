@@ -15,8 +15,8 @@
 // 只钉精确版本（`"0.2.0-rc.2"`）则反过来死在 1)：dsh 0.1.7 / 0.2.1 宿主上门禁直接判不兼容。
 //
 // 所以能同时过两关的写法只有一种：**精确钉版 `||` 宽范围**——
-// `"0.2.0-rc.2 || >=0.1.0-rc.1 <0.3.0-0"`。实测：包管理器 maxSatisfying 得到 0.2.0-rc.2，
-// 宿主门禁对 0.1.2-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.2 / 0.2.1-alpha.2 全过。
+// `"0.3.0-rc.1 || >=0.1.0-rc.1 <0.4.0-0"`。实测：包管理器 maxSatisfying 得到 0.3.0-rc.1，
+// 宿主门禁对 0.1.2-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.2 / 0.2.1-alpha.2 / 0.2.2-rc.5 / 0.2.3-alpha.4 / 0.3.0-alpha.1 / 0.3.0-rc.1 全过。
 import { readFile } from "node:fs/promises";
 import semver from "semver";
 
@@ -27,9 +27,20 @@ const check = (name, ok, detail = "") => {
 };
 
 /** 本插件声称兼容、且实测过（假宿主形状 + 特性探测）的宿主世代。抬 ceiling 是一次有意的决定。 */
-const SUPPORTED_HOSTS = ["0.1.2-rc.1", "0.1.7-rc.2", "0.2.0-rc.2", "0.2.1-alpha.2"];
+const SUPPORTED_HOSTS = [
+  "0.1.2-rc.1",
+  "0.1.7-rc.2",
+  "0.2.0-rc.2",
+  "0.2.1-alpha.2",
+  "0.2.2-rc.5",
+  "0.2.3-alpha.4",
+  "0.3.0-alpha.1",
+  "0.3.0-rc.1",
+];
 /** 宿主注入的包：必须是 peer，且只有 @deepseek-ai/dsh* 会被门禁检查。 */
-const HOST_OWNED = ["@deepseek-ai/cordis", "@deepseek-ai/dsh-tools", "@deepseek-ai/dsh-settings", "@deepseek-ai/dsh-invariants"];
+const HOST_OWNED = ["@deepseek-ai/cordis", "@deepseek-ai/dsh-tools", "@deepseek-ai/dsh-settings", "@deepseek-ai/dsh-system-prompt"];
+/** 宿主已彻底移除的包（0.2.0-rc.2 之后不再发布）：绝不能残留在 peer / deps / devDeps 里。 */
+const REMOVED_HOST_PACKAGES = ["@deepseek-ai/dsh-invariants"];
 /** 跟着包一起发的纯工具库：官方插件（dsh-persona / dsh-skill）都放 dependencies。 */
 const BUNDLED = ["@deepseek-ai/schemastery"];
 
@@ -79,10 +90,15 @@ for (const [name, range] of Object.entries(peers)) {
   }
 }
 
-/* 4 —— 归属：宿主包只能当 peer，工具库必须是 dependency */
+/* 4 —— 归属：宿主包只能当 peer，工具库必须是 dependency，已移除宿主包不得残留 */
 for (const name of HOST_OWNED) {
   const why = !(name in peers) ? "peer 里缺它" : name in deps ? "同时出现在 dependencies，会装出第二份宿主包" : "";
   check(`${name} 声明为 peer 且没有同时是 dependency`, why === "", why);
+}
+for (const name of REMOVED_HOST_PACKAGES) {
+  const devDeps = pkg.devDependencies ?? {};
+  const where = [name in peers && "peerDependencies", name in deps && "dependencies", name in devDeps && "devDependencies"].filter(Boolean);
+  check(`已移除宿主包 ${name} 不再出现在依赖声明里`, where.length === 0, where.join(", "));
 }
 for (const name of BUNDLED) {
   check(`${name} 声明为 dependency`, name in deps && !(name in peers), `dependencies=${deps[name] ?? "(无)"}`);
@@ -90,7 +106,7 @@ for (const name of BUNDLED) {
 
 /* 5 —— 构建产物的 import 闭包：裸模块必须都有声明 */
 const runtime = new Set();
-for (const bundle of ["lib/index.js", "lib/invariant.js"]) {
+for (const bundle of ["lib/index.js"]) {
   const code = await readFile(bundle, "utf8");
   const bare = [...code.matchAll(/from\s+"([^"./][^"]*)"/g)].map((m) => m[1]).filter((s) => !s.startsWith("node:"));
   for (const s of bare) runtime.add(s);
@@ -104,7 +120,7 @@ console.log(`   产物运行时真正 import 的外部包：${[...runtime].join(
 
 /* 6 —— schemastery 与宿主同族（~），且不需要门禁锚点（它有稳定版） */
 const schemaRange = deps["@deepseek-ai/schemastery"] ?? "";
-check("schemastery 用 ~（宿主自己也是 ~3.18.x）", /^~\d+\.\d+\.\d+$/.test(schemaRange), schemaRange);
+check("schemastery 用 ~（宿主自己也是 ~3.20.x）", /^~\d+\.\d+\.\d+$/.test(schemaRange), schemaRange);
 
 /* 7 —— 不声明 engines：Node 版本由宿主决定；宿主门禁实测只看 peerDependencies */
 check("package.json 不写 engines", pkg.engines === undefined, pkg.engines === undefined ? "" : JSON.stringify(pkg.engines));

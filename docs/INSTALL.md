@@ -75,7 +75,8 @@ dsh plugin --profile web add "file:D:\path\to\dsh-browser-control"
 
 | 宿主 | 设置页 | 改配置 |
 |---|---|---|
-| dsh 0.1.7+ / 0.2.x（dsh-settings 0.1.7-rc.2 起） | 有，宿主按插件 `Config` schema 自动投影 | 设置页，或 profile 覆盖层 |
+| dsh 0.3.x | 插件页展示包信息与启用状态（无自动投影表单） | 改 profile 覆盖层（改完热重载或重启 dsh） |
+| dsh 0.1.7+ / 0.2.x（dsh-settings 0.1.7-rc.2 起） | 旧版「设置 → 插件」可见 | 设置页，或 profile 覆盖层 |
 | dsh 0.1.2 及更早 | 没有（没有客户端半区认领命名空间） | 只能改 profile 覆盖层 |
 
 覆盖层写法（`$DSH_HOME/profiles/<名字>/cordis.patch.yml`）：
