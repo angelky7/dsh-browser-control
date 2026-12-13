@@ -1,5 +1,16 @@
 # 更新日志
 
+## 未发布
+
+兼容 dsh `0.3.0-rc.1`：**只动版本声明，不动插件代码**。
+
+- **症状**：dsh 0.3.0-rc.1 启动时 `dsh: disabling profile plugin browser-bridge: incompatible-version`，`browser_*` 一个都不出现，9777 也没人监听。整行被跳过的原因是 peer 上限写的是 `<0.3.0-0`。
+- **接口面实测（0.3.0-rc.1 安装内源码）**：`@deepseek-ai/dsh-tools` 仍然导出 `defineTool`，`ctx.tools.register(tool)` 仍是单参形态（被移除的是 `register(tool, { when })`，本插件没用它）；`ctx.inject(['settings'])` 与 `settings.configure({auto:true})` 仍在。变的只有 `settings.register`——它在 0.3 已被移除，而插件从加 settings 集成那天起就有 `typeof register !== 'function'` 的兜底（退回 profile 配置、只跳过 namespace），所以**不需要改一行插件代码**。
+- **改动**：三个 `@deepseek-ai/dsh-*` peer 的上限从 `<0.3.0-0` 抬到 `<0.4.0-0`，精确支 `0.2.0-rc.2` 保留（包管理器要它的锚点）；`@deepseek-ai/cordis` 增加 `~4.2.0`，因为 0.3 宿主自带的是 cordis 4.2.0（它不在门禁的名字筛选里，但运行时拿到的确实是 4.2）。
+- `verify/verify_peers.mjs`：`SUPPORTED_HOSTS` 增加 `0.3.0-rc.1`，门禁视角对五代宿主全绿。
+- **0.3.0-rc.1 上实测**：bundle 兼容判定通过（`error` 消失、`browser-bridge` 行 `fiberPhase: active`）；`127.0.0.1:9777` 监听；30 个 `browser_*` 工具全部注册；扩展 v1.7.5 连上后 `browser.info` / `tabs.list` / `snapshot` / 截图均正常返回。
+- **仍未做**：`settings.register` 的 namespace 迁移。0.3 已经不提供这个 API，当前靠兜底把配置源落回 profile 的 `cordis.patch.yml`，设置页表单由 `configure({auto:true})` 自动生成；"插件自有 namespace"那套交互若还要保留，得另开一条。
+
 ## v1.8.5 (2026-12-03)
 
 **扩展要更新一次：v1.8.4 → v1.8.5。** 插件同时更新（插件侧代码无行为变化）。
