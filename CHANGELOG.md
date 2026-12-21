@@ -1,5 +1,24 @@
 # 更新日志
 
+## v1.8.7 (2026-12-21)
+
+**扩展不用更新**（扩展仍是 v1.8.5）。这一版只改插件声明，外加一条真宿主契约台。
+
+修 issue #42 / #40 / #41：**插件在 dsh 0.3.x 上整行被跳过**。
+
+- **症状**：`dsh 0.3.0-rc.1` 启动时输出 `disabling profile plugin browser-bridge: incompatible-version`，9777 无人监听、`browser_*` 一个都不出现——表现与「没装」相同，排查成本极高。有三位用户都撞上了。
+- **根因**：宿主的兼容门禁拿**宿主版本号**去 `semver.satisfies(runtimeVersion, peerRange, { includePrerelease: true })`。我们的 peer 上限还停在 `<0.3.0-0`，于是 0.3.0-rc.1 被判不兼容。
+- **修法**：
+  - `@deepseek-ai/dsh-tools` / `@deepseek-ai/dsh-settings`：`0.2.0-rc.2 || >=0.1.0-rc.1 <0.3.0-0` → **`<0.4.0-0`**。精确支 `0.2.0-rc.2` 保留：它是包管理器的锚点，`maxSatisfying` 仍把解析器按在 0.2 这代，不会自动跳到 0.3 的半成品。
+  - `@deepseek-ai/cordis`：`~4.0.4` → **`~4.0.4 || ~4.2.0`**。实测 0.3.0-rc.1 的三个包 peer 都是 `~4.2.0`，声明应当如实。
+  - **摘掉 `@deepseek-ai/dsh-invariants`**（peer + devDependency + `./invariant` 子导出 + `src/invariant.ts`）。这个包在 0.3 这一代**根本不再发布**（npm 上最新只到 `0.1.7-rc.1`，next 是 `0.2.0-rc.2`；0.3.0-rc.1 的 45 个宿主包里也没有它）。继续声明一条装不上的 peer，只会让解析器去捞一个 0.2 时代的孤儿包。原 companion 的 `install` 是**空函数**（本插件没有需要校验的持久化不变量），所以摘掉零行为损失。
+- **代码是否要改？两个 PR 说法相反，这里给实测答案**：主入口**不用改**——`defineTool` 仍在、`ctx.tools.register(tool)` 仍是单参、`settings.configure({auto}, owner)` 签名未变，而 `settings.register` 在 0.1.7+ 就已消失、插件早有 `typeof register !== 'function'` 兜底。改动只在**声明**。但「不用改代码」不等于「不用改声明」：那条 peer 与 `./invariant` 必须动，否则门禁与解析器都不对。
+- **新增 `verify/verify_host_03.mjs`（真宿主契约台）**：首次运行把**真实发布的 0.3.0-rc.1** 宿主包装进 `verify/.host03`（gitignore），再把构建产物放进去，用 0.3 的 `defineTool` 逐个校验我们的 **30 个工具**、确认桥真的监听、确认 `settings` 走兜底且 `configure()` 被调用。这是唯一能判定「运行期 API 还对」的证据——semver 门禁只是数学。CI 的 build 作业加了一步跑它；**故意不放进默认 `verify` 链**，那条链要保证离线可跑。
+- 顺带修一处**测试台自身的缺陷**：假 `ctx.effect` 以前只把回调存起来、从不执行，而真 cordis 是**立即执行** effect 体并保存返回的 disposer。第一版 0.3 探针因此「证明」了 `configure()` 从未被调用——是假件的错，不是插件的错。
+- **v1.8.6 发布到 npm 后又立刻撤换成 1.8.7，原因说来不体面但必须记**：删掉 `src/invariant.ts` 之后，`lib/types/invariant.js`（上一轮 `tsc` 的产物）还留在磁盘上，而 `tsdown.config.ts` 的第二个入口读的正是 `lib/types/invariant.js` —— 于是它把已删除的 companion **重新打包**成了一个 `lib/invariant.js`。`tsc` 不会清理旧产物，光删源码不够。修法：删掉 tsdown 的那个入口 + 删掉残留产物。**并加了一条回归断言**（`verify_peers` 5b）：那两个文件不得存在、`exports` 不得再有 `./invariant`、`files` 不得再列它——否则这种「幽灵复活」还能再发生一次而不被任何测试发现。
+- `npm run verify`：**2047 项** exit 0（v1.8.5 是 2046 项）。真宿主契约台另有 10 项，单独跑 `npm run verify:host03`。
+- 未动：**事件按 sessionId 过滤**（跨源 iframe 的前置），以及 issue #39 的 `navigate` HTTP 状态上报——下一个版本单独做。
+
 ## v1.8.5 (2026-12-03)
 
 **扩展要更新一次：v1.8.4 → v1.8.5。** 插件同时更新（插件侧代码无行为变化）。
