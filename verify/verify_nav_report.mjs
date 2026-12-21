@@ -49,7 +49,7 @@ await new Promise((r) => setTimeout(r, 400));
 const nav = tools.find((t) => t.name === "browser_navigate");
 check("browser_navigate 已注册", Boolean(nav));
 const props = nav?.output?.schema?.properties ?? {};
-for (const field of ["pendingUrl", "loadPending", "siteUnreachable"]) {
+for (const field of ["pendingUrl", "loadPending", "siteUnreachable", "httpStatus"]) {
   check(`输出 schema 声明了 ${field}`, props[field] !== undefined, Object.keys(props).join(","));
 }
 
@@ -105,6 +105,36 @@ const navigating = await call(
 );
 check("未落地：旧文档与目的地都要出现在文案里",
   text(navigating).includes("Old — https://old.example/") && text(navigating).includes("https://next.example/"), text(navigating));
+
+// 5) HTTP 状态（issue #39）：401 页面与正常加载在回执上曾长得一模一样
+const denied = await call(
+  { tabId: 7, url: "http://127.0.0.1:59203/", title: "401", httpStatus: 401 },
+  { url: "http://127.0.0.1:59203/?token=abc" },
+);
+check("401：httpStatus 带到回执", denied.httpStatus === 401, JSON.stringify(denied));
+check("401：文案点名 HTTP 401 且说明这是错误页，不是站点内容",
+  /HTTP 401/.test(text(denied)) && /error document/i.test(text(denied)) && !/now shows/.test(text(denied)),
+  text(denied));
+
+const success = await call(
+  { tabId: 7, url: "https://ok.example/", title: "OK", httpStatus: 200 },
+  { url: "https://ok.example/" },
+);
+check("200：httpStatus 也带回（不只是报错误）", success.httpStatus === 200, JSON.stringify(success));
+check("200：文案里带 (HTTP 200)，但仍按「已显示」叙述",
+  /now shows/.test(text(success)) && /\(HTTP 200\)/.test(text(success)), text(success));
+
+const unknown = await call(
+  { tabId: 7, url: "file:///C:/tmp/x.html", title: "File", httpStatus: 0 },
+  { url: "file:///C:/tmp/x.html" },
+);
+check("状态 0：不编造，回执里没有 httpStatus", !("httpStatus" in unknown), JSON.stringify(unknown));
+check("状态 0：文案与旧版一致（不多嘴）",
+  text(unknown) === "Tab 7 now shows File — file:///C:/tmp/x.html", text(unknown));
+
+const legacy = await call({ tabId: 7, url: "https://old-ext.example/", title: "Old ext" }, { url: "https://old-ext.example/" });
+check("老扩展不回这个字段：照常工作，不报错也不造假", !("httpStatus" in legacy) && /now shows/.test(text(legacy)),
+  JSON.stringify(legacy));
 
 ws.close();
 await new Promise((r) => setTimeout(r, 150));
