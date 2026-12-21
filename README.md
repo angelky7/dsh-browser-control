@@ -36,9 +36,9 @@
 
 ### 1. Chrome 扩展
 
-下载 [DSH-Browser-Control-v1.8.7.zip](https://github.com/angelky7/dsh-browser-control/releases/download/v1.8.7/DSH-Browser-Control-v1.8.7.zip)，解压到固定文件夹（别删），打开 `chrome://extensions` → 开发者模式 → 「加载已解压的扩展程序」→ 选那个文件夹。需要 Chrome 116+；图标绿点 = 已连接。
+下载 [DSH-Browser-Control-v1.8.8.zip](https://github.com/angelky7/dsh-browser-control/releases/download/v1.8.8/DSH-Browser-Control-v1.8.8.zip)，解压到固定文件夹（别删），打开 `chrome://extensions` → 开发者模式 → 「加载已解压的扩展程序」→ 选那个文件夹。需要 Chrome 116+；图标绿点 = 已连接。
 
-> **v1.8.7 不用重装扩展**（只改插件声明：支持 dsh 0.3.x）。扩展本身仍是 v1.8.5；装了 1.8.6 的请直接换 1.8.7（1.8.6 的打包产物里混进了已删除的 invariant companion）。装好后在弹窗「高级 → 实例名称」给每个 profile 起个名字（例如 `work` / `personal`），多浏览器时就能按名字路由。之后常规更新继续只更插件。
+> **v1.8.8 需要重装一次扩展**（`browser_navigate` 现在回执里带上主文档的 HTTP 状态：落到 401/403/500 时会明确说「这是错误页，不是站点内容」，不再假装加载成功）。装好后在弹窗「高级 → 实例名称」给每个 profile 起个名字（例如 `work` / `personal`），多浏览器时就能按名字路由。之后常规更新继续只更插件。
 >
 > 装了 v1.8.0 的尤其要升：v1.8.0 里用户在弹窗点「锁定」的那一刻如果正好有命令在读本地存储，锁会被静默丢掉（图标从 `LOCK` 变回绿色 `OFF`）。
 
@@ -51,10 +51,10 @@ dsh plugin --profile web add @angelky7/dsh-browser-control
 或从 GitHub tag：
 
 ```bash
-dsh plugin --profile web add "github:angelky7/dsh-browser-control#v1.8.7"
+dsh plugin --profile web add "github:angelky7/dsh-browser-control#v1.8.8"
 ```
 
-离线包：[dsh-browser-control-plugin-v1.8.7.zip](https://github.com/angelky7/dsh-browser-control/releases/download/v1.8.7/dsh-browser-control-plugin-v1.8.7.zip)，解压后对含 `package.json` 的那一层执行 `dsh plugin --profile web add file:<那一层>`。
+离线包：[dsh-browser-control-plugin-v1.8.8.zip](https://github.com/angelky7/dsh-browser-control/releases/download/v1.8.8/dsh-browser-control-plugin-v1.8.8.zip)，解压后对含 `package.json` 的那一层执行 `dsh plugin --profile web add file:<那一层>`。
 
 装完重启 dsh。桥默认开启，状态页 <http://127.0.0.1:9777/>。刚发布的版本装不上（镜像延迟 / 24 小时包龄闸门）见 [安装排障](docs/INSTALL.md)。
 

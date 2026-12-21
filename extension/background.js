@@ -2263,9 +2263,23 @@ async function cmdNav(params) {
 	// are budgeted: CDP stays silent while a navigation is stuck before commit,
 	// and an unbounded await there outlives the command's own timeout.
 	const landedBudget = probeBudget(deadline);
-	const landedUrl = landedBudget <= 0 ? '' : await withBudget(withCDP(tab.id, (send) => send('Runtime.evaluate', {
-		expression: 'location.href', awaitPromise: false, returnByValue: true, userGesture: true,
-	}).then((r) => String(r.result?.value ?? ''))), landedBudget, '');
+	// One round trip for both facts (issue #39). The URL alone cannot tell a caller the
+	// difference between "the site answered 200" and "the server answered 401 and the
+	// viewer is an error document" — both settle normally and both report a URL. The
+	// main document's HTTP status lives in Navigation Timing (`responseStatus`, Chrome
+	// 109+), which is page state, so it needs no extra request and no Network domain.
+	const landedInfo = landedBudget <= 0 ? null : await withBudget(withCDP(tab.id, (send) => send('Runtime.evaluate', {
+		expression: `(() => {
+			const nav = performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
+			const status = nav && typeof nav.responseStatus === 'number' ? nav.responseStatus : 0;
+			return { href: location.href, status };
+		})()`,
+		awaitPromise: false, returnByValue: true, userGesture: true,
+	}).then((r) => r.result?.value ?? null)), landedBudget, null);
+	const landedUrl = typeof landedInfo?.href === 'string' ? landedInfo.href : '';
+	// 0 means "this document did not report one" (file:, about:, some cached/bfcache
+	// cases). Absent is honest; a fabricated 200 would be the bug we are fixing.
+	const httpStatus = Number.isInteger(landedInfo?.status) && landedInfo.status > 0 ? landedInfo.status : undefined;
 	let siteUnreachable;
 	if (/^chrome-error:/.test(landedUrl)) {
 		const errBudget = probeBudget(deadline);
@@ -2294,6 +2308,8 @@ async function cmdNav(params) {
 		// A timed-out wait must never read as "the page is there": loadPending
 		// says the new document was still not in place when the budget ran out.
 		...(siteUnreachable === undefined && settled !== true ? { loadPending: true } : {}),
+		// The main document's HTTP status, when the page can tell us (issue #39).
+		...(httpStatus === undefined ? {} : { httpStatus }),
 		waitUntil: tier,
 		waitedMs,
 		...(readyState === undefined ? {} : { readyState }),

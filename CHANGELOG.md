@@ -1,5 +1,18 @@
 # 更新日志
 
+## v1.8.8 (2026-12-21)
+
+**扩展要更新一次：v1.8.5 → v1.8.8。** 插件同时更新。修 issue #39。
+
+- **问题**：`browser_navigate` 落到一个 **401** 页面时报告「加载成功」。回执里有最终 URL、`title`、`pendingUrl`、`readyState`、`siteUnreachable`，但**没有 HTTP 状态**——于是「正常 200」和「服务端 401 的错误文档」在调用方看来一模一样。截图、读取都对着错误页做，而且一切看起来正常。报告者给的复现很具体：本地服务首次请求下发 cookie、单次导航天然落到 401。
+- **修法**：落点探针从「只取 `location.href`」改成**一次求值同时取回 `href` 与主文档的 HTTP 状态**（Navigation Timing 的 `responseStatus`，Chrome 109+；它是页面状态，既不需要 Network 域，也不多发一次 CDP）。回执新增 `httpStatus`。
+- **关键约束：不知道就不许编**。`file:` / `about:` / 部分 bfcache 情形下 `responseStatus` 为 0，此时**省略该字段**，绝不默认成 200——编一个 200 正是这个 bug 的镜像。探针因预算被跳过或超时时同样省略，命令照常成功。老扩展不回这个字段也照常工作。
+- **render**：`>= 400` 时文案改成「landed on … — but the server answered HTTP 401, so this is an error document, not the page content」，不再说「now shows」；2xx 仍按「已显示」叙述，只补一个 `(HTTP 200)`。
+- **没有做「401 自动重试一次」**（报告者的第 2 个期望）。那会把「真的需要用户介入的 401」也重放一遍，语义上更危险；把状态如实交回调用方、由它决定是否重试，更安全。这一点我在 issue 里说明了，留有反对空间。
+- **台子**：新增 `verify/verify_nav_status.mjs`（9 项，扩展侧，假 CDP 控制 `responseStatus`）；`verify_nav_report.mjs` 增加 6 项（插件侧：声明、带出、render 警告、状态 0 不编造、老扩展兼容）。**四个变异各被抓住**：不回状态 → 3 项红；**编造 200 → 3 项红**；插件不带出 → 4 项红；render 不警告 → 1 项红。
+- `npm run verify`：**2066 项** exit 0（v1.8.7 是 2047 项）。
+- 仍未做：**事件按 sessionId 过滤**（跨源 iframe 的前置）。
+
 ## v1.8.7 (2026-12-21)
 
 **扩展不用更新**（扩展仍是 v1.8.5）。这一版只改插件声明，外加一条真宿主契约台。

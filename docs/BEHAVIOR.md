@@ -320,6 +320,20 @@ ref 是页面状态（一个 DOM 属性），而每次快照都会清空并重�
 | 不许重放 | 超时**不**走 `cdp_detached` 的重连重放路径。重放一条已部分生效的命令会让副作用发生两次（点两下、重复输入） |
 | `wait` 的区别 | `wait` 仍用它自己 1s 的分片（v1.8.3），比 10s 更紧，且每圈复查冻结状态 |
 
+## 导航的 HTTP 状态（v1.8.8）
+
+`browser_navigate` 的落点探针同时取回 `location.href` 与**主文档的 HTTP 状态**（Navigation Timing `responseStatus`，Chrome 109+），回执里是 `httpStatus`。
+
+| 维度 | 行为 |
+|---|---|
+| 为什么需要 | 401/403/500 页面会**正常 settle**，也报一个 URL。只看 URL 的调用方会把「authentication required」错误页当成站点内容 |
+| 取值来源 | 页面自己的 Navigation Timing 条目；不需要 Network 域，也不额外发 CDP |
+| 未知时 | `responseStatus` 为 0（`file:`、`about:`、部分 bfcache）或探针被预算跳过/超时 ⇒ **省略 `httpStatus`**，绝不默认成 200 |
+| render | `>= 400`：明确写「landed on … — the server answered HTTP N, so this is an error document, not the page content」，且不再说「now shows」；2xx：照旧「now shows」，末尾补 `(HTTP N)` |
+| 不做自动重试 | 不重放 401。那会把需要用户介入的 401 也重试一次；把状态交回调用方更安全 |
+| 老扩展 | 不回这个字段 ⇒ 回执不带 `httpStatus`，其余行为不变（不需要版本闸门） |
+| 范围外 | `waitUntil:"none"` 不做落点探针（它承诺零等待），因此不带 `httpStatus` |
+
 ## 兼容契约（插件升级 × 旧扩展）
 
 铁律：**dsh 插件 x + 扩展 x-n 的体验 ≥ dsh 插件 x-n + 扩展 x-n**——升级插件永远不许比「那个年代的配套组合」差，逐条功能比。实现与验证：

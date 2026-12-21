@@ -1126,6 +1126,7 @@ function applyBrowserTools(ctx: Context, controller: BridgeController): void {
 					waitUntil: { type: 'string' },
 					waitedMs: { type: 'number' },
 					readyState: { type: 'string' },
+					httpStatus: { type: 'number' },
 				},
 			},
 			render: (_args, value) => {
@@ -1144,7 +1145,13 @@ function applyBrowserTools(ctx: Context, controller: BridgeController): void {
 				if (typeof value.pendingUrl === 'string' && value.pendingUrl.length > 0) {
 					return [{ type: 'text', text: `Tab ${value.tabId} shows ${shows} and is navigating to ${value.pendingUrl}` }]
 				}
-				return [{ type: 'text', text: `Tab ${value.tabId} now shows ${shows}` }]
+				// Issue #39: a 401/403/500 page settles like any other and reports a URL, so
+				// "now shows X" reads as success. Say what the server actually answered.
+				if (typeof value.httpStatus === 'number' && value.httpStatus >= 400) {
+					return [{ type: 'text', text: `Tab ${value.tabId} landed on ${shows} — but the server answered HTTP ${value.httpStatus}, so this is an error document, not the page content. Its text may be an auth/error message; do not treat it as the site.` }]
+				}
+				const statusNote = typeof value.httpStatus === 'number' ? ` (HTTP ${value.httpStatus})` : ''
+				return [{ type: 'text', text: `Tab ${value.tabId} now shows ${shows}${statusNote}` }]
 			},
 		},
 		isConcurrencySafe: () => false,
@@ -1176,12 +1183,13 @@ function applyBrowserTools(ctx: Context, controller: BridgeController): void {
 				waitUntil?: string
 				waitedMs?: number
 				readyState?: string
+				httpStatus?: number
 			}
 			// The declared schema is closed, so the fields describing a navigation that did
 			// not arrive have to be carried over on purpose. The old shape check
 			// (`siteUnreachable === true`) also missed the object the extension really
 			// sends, so an unreachable target came back as a plain success.
-			const out: { tabId: number; url?: string; title?: string; pendingUrl?: string; loadPending?: boolean; siteUnreachable?: boolean; waitUntil?: string; waitedMs?: number; readyState?: string } = { tabId: raw.tabId }
+			const out: { tabId: number; url?: string; title?: string; pendingUrl?: string; loadPending?: boolean; siteUnreachable?: boolean; waitUntil?: string; waitedMs?: number; readyState?: string; httpStatus?: number } = { tabId: raw.tabId }
 			if (typeof raw.url === 'string') out.url = raw.url
 			if (typeof raw.title === 'string') out.title = raw.title
 			if (typeof raw.pendingUrl === 'string') out.pendingUrl = raw.pendingUrl
@@ -1192,6 +1200,11 @@ function applyBrowserTools(ctx: Context, controller: BridgeController): void {
 			if (typeof raw.waitUntil === 'string') out.waitUntil = raw.waitUntil
 			if (typeof raw.waitedMs === 'number') out.waitedMs = raw.waitedMs
 			if (typeof raw.readyState === 'string' && raw.readyState.length > 0) out.readyState = raw.readyState
+			// Only carry a real, positive status: older extensions never send this field and
+			// 0 means "the document did not report one", both of which must stay absent.
+			if (typeof raw.httpStatus === 'number' && Number.isFinite(raw.httpStatus) && raw.httpStatus > 0) {
+				out.httpStatus = Math.trunc(raw.httpStatus)
+			}
 			return out
 		},
 	}))
