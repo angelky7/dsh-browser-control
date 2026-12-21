@@ -17,6 +17,7 @@
 // 所以能同时过两关的写法只有一种：**精确钉版 `||` 宽范围**——
 // `"0.2.0-rc.2 || >=0.1.0-rc.1 <0.3.0-0"`。实测：包管理器 maxSatisfying 得到 0.2.0-rc.2，
 // 宿主门禁对 0.1.2-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.2 / 0.2.1-alpha.2 全过。
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import semver from "semver";
 
@@ -27,9 +28,9 @@ const check = (name, ok, detail = "") => {
 };
 
 /** 本插件声称兼容、且实测过（假宿主形状 + 特性探测）的宿主世代。抬 ceiling 是一次有意的决定。 */
-const SUPPORTED_HOSTS = ["0.1.2-rc.1", "0.1.7-rc.2", "0.2.0-rc.2", "0.2.1-alpha.2"];
+const SUPPORTED_HOSTS = ["0.1.2-rc.1", "0.1.7-rc.2", "0.2.0-rc.2", "0.2.1-alpha.2", "0.3.0-rc.1"];
 /** 宿主注入的包：必须是 peer，且只有 @deepseek-ai/dsh* 会被门禁检查。 */
-const HOST_OWNED = ["@deepseek-ai/cordis", "@deepseek-ai/dsh-tools", "@deepseek-ai/dsh-settings", "@deepseek-ai/dsh-invariants"];
+const HOST_OWNED = ["@deepseek-ai/cordis", "@deepseek-ai/dsh-tools", "@deepseek-ai/dsh-settings"];
 /** 跟着包一起发的纯工具库：官方插件（dsh-persona / dsh-skill）都放 dependencies。 */
 const BUNDLED = ["@deepseek-ai/schemastery"];
 
@@ -90,7 +91,7 @@ for (const name of BUNDLED) {
 
 /* 5 —— 构建产物的 import 闭包：裸模块必须都有声明 */
 const runtime = new Set();
-for (const bundle of ["lib/index.js", "lib/invariant.js"]) {
+for (const bundle of ["lib/index.js"]) {
   const code = await readFile(bundle, "utf8");
   const bare = [...code.matchAll(/from\s+"([^"./][^"]*)"/g)].map((m) => m[1]).filter((s) => !s.startsWith("node:"));
   for (const s of bare) runtime.add(s);
@@ -101,6 +102,17 @@ for (const bundle of ["lib/index.js", "lib/invariant.js"]) {
 const asDeps = [...runtime].filter((s) => s in deps && HOST_OWNED.includes(s));
 check("运行时引用的宿主包没有被塞进 dependencies", asDeps.length === 0, asDeps.join(", "));
 console.log(`   产物运行时真正 import 的外部包：${[...runtime].join(", ")}`);
+
+/* 5b —— 已删除的 invariant companion 不许复活（v1.8.6 真的复活过一次）
+ * 那次事故的机制值得钉死：tsc 输出到 lib/types/，而 tsdown 的入口读的是
+ * lib/types/invariant.js。只删 src/invariant.ts 不够——上一轮构建留在 lib/types/ 里的
+ * 那份会被 tsdown 当输入，再打出一个 lib/invariant.js 来。所以这里同时盯文件和声明。 */
+for (const stale of ["lib/invariant.js", "lib/types/invariant.js"]) {
+  check(`${stale} 不得存在（随 dsh-invariants 一起删除）`, !existsSync(stale),
+    existsSync(stale) ? "文件还在，tsdown 会把它重新打包" : "");
+}
+check("package.json 不再导出 ./invariant", !("./invariant" in (pkg.exports ?? {})), Object.keys(pkg.exports ?? {}).join(", "));
+check("package.json files 不再列 lib/invariant.js", !(pkg.files ?? []).includes("lib/invariant.js"));
 
 /* 6 —— schemastery 与宿主同族（~），且不需要门禁锚点（它有稳定版） */
 const schemaRange = deps["@deepseek-ai/schemastery"] ?? "";

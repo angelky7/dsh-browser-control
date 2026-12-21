@@ -52,6 +52,13 @@ jobs:
       - name: 实测台
         run: pnpm run verify
 
+      # 真宿主契约：把构建产物挂到**真实发布的 0.3.x 宿主包**上，让 0.3 的 defineTool
+      # 与我们每一个工具定义对账。verify/verify_peers.mjs 只是 semver 数学，证明不了
+      # 运行期 API 还对——issue #42 那类「插件整行被跳过」正是声明层面的错。
+      # 不进默认 verify 链是刻意的：那份链是离线的，本地没网也能跑全。
+      - name: 真宿主契约（0.3.x）
+        run: npm run verify:host03
+
       # 匿名访问 api.github.com 只有 60 次/小时配额，runner 共用出口 IP 时会被限到 403，
       # curl -f 于是以 exit 22 失败 —— 那是配额问题，不是文档里有死链。
       # 带 GITHUB_TOKEN 是 5000 次/小时；再重试三次，仍拉不到就明确报"审计没执行"，
