@@ -36,9 +36,9 @@ No headless browser, no copying login state around, no MCP — it drives the sig
 
 ### 1. Chrome extension
 
-Download [DSH-Browser-Control-v1.8.10.zip](https://github.com/angelky7/dsh-browser-control/releases/download/v1.8.10/DSH-Browser-Control-v1.8.10.zip), unzip to a fixed folder (don't delete it), open `chrome://extensions` → enable Developer mode → "Load unpacked" → pick that folder. Chrome 116+; a green dot means connected.
+Download [DSH-Browser-Control-v1.8.11.zip](https://github.com/angelky7/dsh-browser-control/releases/download/v1.8.11/DSH-Browser-Control-v1.8.11.zip), unzip to a fixed folder (don't delete it), open `chrome://extensions` → enable Developer mode → "Load unpacked" → pick that folder. Chrome 116+; a green dot means connected.
 
-> **v1.8.10 needs no extension reinstall** (plugin declarations only: dsh 0.4.x support, cordis 4.3 included; v1.8.9's peer range failed strict npm with ERESOLVE, fixed here). The extension is still v1.8.8.
+> **v1.8.11 needs one extension reinstall** (the 10s CDP deadline added in v1.8.4 also cut off long captures — PDF of a long report, fullPage screenshot, MHTML archive — which are legitimately slow. Heavy captures now get 45s; interaction stays at 10s).
 
 ### 2. dsh plugin
 
@@ -49,10 +49,10 @@ dsh plugin --profile web add @angelky7/dsh-browser-control
 Or from a GitHub tag:
 
 ```bash
-dsh plugin --profile web add "github:angelky7/dsh-browser-control#v1.8.10"
+dsh plugin --profile web add "github:angelky7/dsh-browser-control#v1.8.11"
 ```
 
-Offline asset: [dsh-browser-control-plugin-v1.8.10.zip](https://github.com/angelky7/dsh-browser-control/releases/download/v1.8.10/dsh-browser-control-plugin-v1.8.10.zip); unzip and run `dsh plugin --profile web add file:<the layer containing package.json>`.
+Offline asset: [dsh-browser-control-plugin-v1.8.11.zip](https://github.com/angelky7/dsh-browser-control/releases/download/v1.8.11/dsh-browser-control-plugin-v1.8.11.zip); unzip and run `dsh plugin --profile web add file:<the layer containing package.json>`.
 
 Restart dsh afterwards. The bridge is on by default; status page <http://127.0.0.1:9777/>. If a just-published version will not install (mirror lag / 24-hour package-age gate), see [Install troubleshooting](docs/INSTALL.md).
 
