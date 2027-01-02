@@ -12,5 +12,5 @@ dsh-browser-shots/
 
 .release/
 
-# 真宿主契约台的宿主包缓存（verify_host_03.mjs 首次运行时 npm 装进来）
-verify/.host03/
+# 真宿主契约台的宿主包缓存（verify_host_contract.mjs 首次运行时 npm 装进来）
+verify/.host-contract/

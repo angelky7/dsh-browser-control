@@ -1,5 +1,25 @@
 # 更新日志
 
+## v1.8.9 (2027-01-02)
+
+**扩展不用更新**（扩展仍是 v1.8.8）。这一版只改插件声明 + 把真宿主契约台改成跟最新一代走。
+
+修 **dsh 0.4.x 上插件整行被跳过**（与 v1.8.7 修的 #42 同一类，但换了一代）：
+
+- **症状**：DSH 升到 `0.4.0-rc.1` / `0.4.0-rc.2` 后，profile 启动把本 bundle 判为 `incompatible-version` 整行跳过——9777 无人监听、`browser_*` 一个都不出现，与「没装」完全一样。
+- **根因（用宿主自己那句 semver 证的）**：宿主门禁是 `semver.satisfies(hostVersion, peerRange, { includePrerelease: true })`。实测本插件旧声明：
+  - `0.3.0-rc.1` → ACCEPTED
+  - `0.4.0-rc.1` / `0.4.0-rc.2` → **REJECTED**（`dsh-tools` 与 `dsh-settings` 都不满足）
+  - 且 `@deepseek-ai/cordis` 4.3.0 不满足旧范围 `~4.0.4 || ~4.2.0`
+- **改动（只有声明，`src/` 与 `lib/` 一行未动）**：
+  - `dsh-tools` / `dsh-settings`：上限 `<0.4.0-0` → **`<0.5.0-0`**。精确支 `0.2.0-rc.2` 保留作解析器锚点：`maxSatisfying` 仍落在 0.2 这代，不会自动跳到 0.3/0.4 的 rc。
+  - `@deepseek-ai/cordis`：`~4.0.4 || ~4.2.0` → **`~4.0.4 || ~4.2.0 || ~4.3.0`**。依据不是猜的：我把 `dsh-tools` / `dsh-settings` / `dsh-system-prompt` 的 **0.4.0-rc.2 真实包体 `npm pack` 下来读 `package.json`**，三个的 peer 都是 `~4.3.0`。
+- **代码是否需要动？仍然是「不用」**，但这次不是靠读散文，而是靠**真宿主实跑**：`verify/verify_host_contract.mjs` 装真 0.4.0-rc.2 宿主（cordis 4.3.0 / schemastery 3.21.0），把构建产物放进去——`apply()` 不抛错、**30 个工具全部通过 0.4 的 `defineTool` 校验**、桥真的监听、`settings` 走兜底且 `configure()` 被调用。10 项全过。
+- **真宿主契约台改造**：`verify/verify_host_03.mjs` → **`verify/verify_host_contract.mjs`**，默认宿主 `0.4.0-rc.2`（`DSH_HOST_VERSION` 可换，0.3 一代也还能跑），`cordis`/`schemastery` 按宿主代自动配对——配错依赖会让探针因为与插件无关的原因变红或变绿。脚本名从 `verify:host03` 改为 **`verify:host`**。
+- 顺带修了探针自身一个 Windows 缺陷：Node 24 拒绝无 shell 地 spawn `npm.cmd`（EINVAL，CVE-2024-27980 的加固），而 `shell: true` 又会让参数重新拼接。改成直接用当前 node 跑 npm 自己的 `npm-cli.js`，两条都绕开，也不依赖 PATH。
+- `npm run verify`：**2070 项** exit 0（v1.8.8 是 2066 项）；`npm run verify:host`：**10 项** exit 0（真 0.4.0-rc.2）。
+- **仍未做**：**事件按 sessionId 过滤**（跨源 iframe `Target.attachToTarget` 的前置）。另外插件市场目录仍挂在旧包名 `@caob23/dsh-browser-control`（冻在 1.0.19），那两个报告单独处理。
+
 ## v1.8.8 (2026-12-21)
 
 **扩展要更新一次：v1.8.5 → v1.8.8。** 插件同时更新。修 issue #39。

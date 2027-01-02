@@ -8,7 +8,7 @@
 
 ## 1. Chrome 扩展
 
-下载 [DSH-Browser-Control-v1.8.8.zip](https://github.com/angelky7/dsh-browser-control/releases/download/v1.8.8/DSH-Browser-Control-v1.8.8.zip) → 解压到固定文件夹（别删）→ `chrome://extensions` → 开启「开发者模式」→「加载已解压的扩展程序」→ 选解压后的文件夹。
+下载 [DSH-Browser-Control-v1.8.9.zip](https://github.com/angelky7/dsh-browser-control/releases/download/v1.8.9/DSH-Browser-Control-v1.8.9.zip) → 解压到固定文件夹（别删）→ `chrome://extensions` → 开启「开发者模式」→「加载已解压的扩展程序」→ 选解压后的文件夹。
 
 工具栏出现鲸鱼图标、绿点呼吸 = 已连接。
 
@@ -75,7 +75,7 @@ dsh plugin --profile web add "file:D:\path\to\dsh-browser-control"
 
 | 宿主 | 设置页 | 改配置 |
 |---|---|---|
-| dsh 0.1.7+ / 0.2.x（dsh-settings 0.1.7-rc.2 起） | 有，宿主按插件 `Config` schema 自动投影 | 设置页，或 profile 覆盖层 |
+| dsh 0.1.7+ / 0.2.x / 0.3.x / 0.4.x（dsh-settings 0.1.7-rc.2 起） | 有，宿主按插件 `Config` schema 自动投影 | 设置页，或 profile 覆盖层 |
 | dsh 0.1.2 及更早 | 没有（没有客户端半区认领命名空间） | 只能改 profile 覆盖层 |
 
 覆盖层写法（`$DSH_HOME/profiles/<名字>/cordis.patch.yml`）：
