@@ -28,7 +28,12 @@ const check = (name, ok, detail = "") => {
 };
 
 /** 本插件声称兼容、且实测过（假宿主形状 + 特性探测）的宿主世代。抬 ceiling 是一次有意的决定。 */
-const SUPPORTED_HOSTS = ["0.1.2-rc.1", "0.1.7-rc.2", "0.2.0-rc.2", "0.2.1-alpha.2", "0.3.0-rc.1", "0.4.0-rc.2"];
+const SUPPORTED_HOSTS = [
+  "0.1.2-rc.1", "0.1.7-rc.2", "0.2.0-rc.2", "0.2.1-alpha.2",
+  "0.3.0-rc.1", "0.3.0-rc.5", "0.4.0-rc.1", "0.4.0-rc.2",
+];
+/** 同一条线里的未来稳定版：范围必须仍接受它们，否则这次抬高就是一次性补丁。 */
+const FUTURE_STABLE_HOSTS = ["0.2.1", "0.3.0", "0.4.1", "0.4.9"];
 /** 宿主注入的包：必须是 peer，且只有 @deepseek-ai/dsh* 会被门禁检查。 */
 const HOST_OWNED = ["@deepseek-ai/cordis", "@deepseek-ai/dsh-tools", "@deepseek-ai/dsh-settings"];
 /** 跟着包一起发的纯工具库：官方插件（dsh-persona / dsh-skill）都放 dependencies。 */
@@ -71,12 +76,32 @@ for (const [name, range] of Object.entries({ ...peers, ...deps })) {
     semver.satisfies(have, range) ? "" : `satisfies=false，解析器只会拿到 ${semver.maxSatisfying([have], range) ?? "null"}`);
 }
 
-/* 3 —— 宿主门禁视角：声称支持的每一代宿主都必须过 evaluatePluginCompatibility */
+/* 3 —— 两个读者：声称支持的每一代宿主，门禁与包管理器都要判兼容
+ *
+ * v1.8.9 就是在这里翻的车：`0.2.0-rc.2 || >=0.1.0-rc.1 <0.5.0-0` 在门禁那侧
+ * （includePrerelease:true）对 0.4.0-rc.2 是 true，在包管理器那侧（默认语义）是
+ * false —— semver 的预发布规则要求范围里存在**同一 [major,minor,patch] 元组**且
+ * 本身带预发布的比较器。于是「声明上支持、npm install 却 ERESOLVE」。
+ * 只测一个读者，这个缺口就永远测不出来，所以这条同时断言两个。 */
 for (const [name, range] of Object.entries(peers)) {
   if (!gated(name)) continue;
   for (const host of SUPPORTED_HOSTS) {
-    check(`宿主门禁：dsh ${host} 装本插件时 peer ${name} 要判兼容`,
-      semver.satisfies(host, range, { includePrerelease: true }), semver.satisfies(host, range, { includePrerelease: true }) ? "" : `宿主会被判不兼容：${range}`);
+    const gate = semver.satisfies(host, range, { includePrerelease: true });
+    const pm = semver.satisfies(host, range);
+    check(`宿主门禁：dsh ${host} 装本插件时 peer ${name} 要判兼容`, gate, gate ? "" : `宿主会被判不兼容：${range}`);
+    check(`包管理器：dsh ${host} 的 peer ${name} 要被默认语义接受`, pm,
+      pm ? "" : `"${range}" 对 ${host} 判 false（预发布需同元组比较器）——声明上支持但装不上`);
+  }
+}
+
+/* 3b —— 抬高上限不能是一次性补丁：同一条线里的未来稳定版仍要被接受 */
+for (const [name, range] of Object.entries(peers)) {
+  if (!gated(name)) continue;
+  for (const host of FUTURE_STABLE_HOSTS) {
+    const gate = semver.satisfies(host, range, { includePrerelease: true });
+    const pm = semver.satisfies(host, range);
+    check(`未来稳定版 dsh ${host} 仍被 peer ${name} 接受`, gate && pm,
+      gate && pm ? "" : `gate=${gate} pm=${pm} —— 范围收得太紧，下一次稳定版又要改声明`);
   }
 }
 
