@@ -1416,6 +1416,46 @@ const DETACHED_RE = /not attached|Detached while handling|Inspected target navig
 const DBG_TIMEOUT_MS = 10_000;
 
 /**
+ * Deadline for a single heavy capture call (v1.8.11).
+ *
+ * v1.8.4 gave every CDP call a 10s deadline so a dialog-frozen renderer could not
+ * drag a command into the bridge's 60s ceiling. That is right for interaction — a
+ * page that will not answer an evaluate is stuck — but wrong for captures:
+ * `Page.printToPDF`, a fullPage `Page.captureScreenshot` and
+ * `Page.captureSnapshot` serialise the whole document, so their cost grows with
+ * page size. Measured against a stubbed chrome.* on this repo: with the 10s
+ * deadline all three reported `cdp_timeout` at 10006ms while the page was healthy
+ * and merely slow.
+ *
+ * 45s deliberately stays under the bridge's 60s ceiling: this extension must be
+ * the one to fail first, otherwise the caller sees the bridge's `command_timeout`
+ * (effectState=unknown), which explains nothing about what went wrong.
+ */
+const DBG_CAPTURE_TIMEOUT_MS = 45_000;
+
+/**
+ * CDP methods whose cost grows with page size (v1.8.11).
+ *
+ * Deliberately method-keyed rather than command-keyed: `Page.captureScreenshot`
+ * is reached from `screenshot`, `Page.captureSnapshot` from `archive`, and
+ * `Accessibility.getFullAXTree` from `snapshot mode:"ax"` — but the thing that is
+ * actually slow is the CDP call, not the command name. Keying on the method means
+ * a future command that serialises a document inherits the right budget for free,
+ * and no call site can forget to pass it.
+ */
+const CAPTURE_METHODS = new Set([
+	'Page.printToPDF',
+	'Page.captureScreenshot',
+	'Page.captureSnapshot',
+	'Accessibility.getFullAXTree',
+]);
+
+/** Default deadline for one CDP call: captures get the wide budget, the rest the tight one. */
+function debugTimeoutFor(method) {
+	return CAPTURE_METHODS.has(String(method)) ? DBG_CAPTURE_TIMEOUT_MS : DBG_TIMEOUT_MS;
+}
+
+/**
  * Tabs whose renderer currently has an **unanswered** native dialog (v1.8.4).
  * `policy:"manual"` deliberately leaves the dialog open, which freezes the renderer:
  * every subsequent `Runtime.evaluate` just queues. Knowing this lets a command fail
@@ -1423,7 +1463,7 @@ const DBG_TIMEOUT_MS = 10_000;
  */
 const openDialogs = new Set();
 
-function dbgSend(tabId, method, params, timeoutMs = DBG_TIMEOUT_MS) {
+function dbgSend(tabId, method, params, timeoutMs = debugTimeoutFor(method)) {
 	return new Promise((resolve, reject) => {
 		let settled = false;
 		// A renderer blocked by a native dialog never answers `Runtime.evaluate`, and
