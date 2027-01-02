@@ -1,7 +1,7 @@
 {
   "name": "@angelky7/dsh-browser-control",
   "description": "Local WebSocket bridge between dsh and the DSH Browser Control browser extension, with model-facing browser_* tools and a Settings-managed on/off switch",
-  "version": "1.8.9",
+  "version": "1.8.10",
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -60,8 +60,8 @@
   ],
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.0.4 || ~4.2.0 || ~4.3.0",
-    "@deepseek-ai/dsh-settings": "0.2.0-rc.2 || >=0.1.0-rc.1 <0.5.0-0",
-    "@deepseek-ai/dsh-tools": "0.2.0-rc.2 || >=0.1.0-rc.1 <0.5.0-0"
+    "@deepseek-ai/dsh-settings": "0.1.2-rc.1 || 0.1.7-rc.2 || >=0.2.0-rc.2 <0.3.0-0 || 0.2.1-alpha.2 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0",
+    "@deepseek-ai/dsh-tools": "0.1.2-rc.1 || 0.1.7-rc.2 || >=0.2.0-rc.2 <0.3.0-0 || 0.2.1-alpha.2 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0"
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "~3.18.4"

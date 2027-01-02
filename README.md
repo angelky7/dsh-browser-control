@@ -36,9 +36,9 @@
 
 ### 1. Chrome 扩展
 
-下载 [DSH-Browser-Control-v1.8.9.zip](https://github.com/angelky7/dsh-browser-control/releases/download/v1.8.9/DSH-Browser-Control-v1.8.9.zip)，解压到固定文件夹（别删），打开 `chrome://extensions` → 开发者模式 → 「加载已解压的扩展程序」→ 选那个文件夹。需要 Chrome 116+；图标绿点 = 已连接。
+下载 [DSH-Browser-Control-v1.8.10.zip](https://github.com/angelky7/dsh-browser-control/releases/download/v1.8.10/DSH-Browser-Control-v1.8.10.zip)，解压到固定文件夹（别删），打开 `chrome://extensions` → 开发者模式 → 「加载已解压的扩展程序」→ 选那个文件夹。需要 Chrome 116+；图标绿点 = 已连接。
 
-> **v1.8.9 不用重装扩展**（只改插件声明：支持 dsh 0.4.x，含 cordis 4.3）。扩展仍是 v1.8.8——装过 v1.8.8 的什么都不用做。装好后在弹窗「高级 → 实例名称」给每个 profile 起个名字（例如 `work` / `personal`），多浏览器时就能按名字路由。
+> **v1.8.10 不用重装扩展**（只改插件声明：支持 dsh 0.4.x，含 cordis 4.3；v1.8.9 的 peer 范围在严格 npm 下会 ERESOLVE，本版已修）。扩展仍是 v1.8.8——装过 v1.8.8 的什么都不用做。装好后在弹窗「高级 → 实例名称」给每个 profile 起个名字（例如 `work` / `personal`），多浏览器时就能按名字路由。
 >
 > 装了 v1.8.0 的尤其要升：v1.8.0 里用户在弹窗点「锁定」的那一刻如果正好有命令在读本地存储，锁会被静默丢掉（图标从 `LOCK` 变回绿色 `OFF`）。
 
@@ -51,10 +51,10 @@ dsh plugin --profile web add @angelky7/dsh-browser-control
 或从 GitHub tag：
 
 ```bash
-dsh plugin --profile web add "github:angelky7/dsh-browser-control#v1.8.9"
+dsh plugin --profile web add "github:angelky7/dsh-browser-control#v1.8.10"
 ```
 
-离线包：[dsh-browser-control-plugin-v1.8.9.zip](https://github.com/angelky7/dsh-browser-control/releases/download/v1.8.9/dsh-browser-control-plugin-v1.8.9.zip)，解压后对含 `package.json` 的那一层执行 `dsh plugin --profile web add file:<那一层>`。
+离线包：[dsh-browser-control-plugin-v1.8.10.zip](https://github.com/angelky7/dsh-browser-control/releases/download/v1.8.10/dsh-browser-control-plugin-v1.8.10.zip)，解压后对含 `package.json` 的那一层执行 `dsh plugin --profile web add file:<那一层>`。
 
 装完重启 dsh。桥默认开启，状态页 <http://127.0.0.1:9777/>。刚发布的版本装不上（镜像延迟 / 24 小时包龄闸门）见 [安装排障](docs/INSTALL.md)。
 
